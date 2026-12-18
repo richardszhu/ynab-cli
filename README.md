@@ -61,7 +61,7 @@ Flags are words like `#trip` in a transaction memo, optionally followed by an am
 - `#trip half` or `#trip 1/3` counts a fraction of it (`full`, `half`, `third`, `quarter`, ... `eighth` also work)
 - `#trip 12.50` counts $12.50 of outflow
 
-Flags are matched case-insensitively, and memos on split transaction lines are included.
+Flags are matched case-insensitively, and memos on split transaction lines are included. If a split transaction's own memo has the flag, the whole transaction is counted once and its lines are not counted again.
 
 ```bash
 ./ynab_cli.py total <flag> [--since YYYY-MM-DD] [-o text|json|csv]

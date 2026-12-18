@@ -256,3 +256,33 @@ def test_del_token_without_token(api: FakeApi, monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.delenv("YNAB_TOKEN")
     result = run("del-token")
     assert "No saved token" in result.output
+
+
+def test_total_counts_flagged_split_once(api: FakeApi) -> None:
+    split = txn("1", "#trip", amount=-100000)
+    split["subtransactions"] = [
+        {"id": "1a", "amount": -60000, "memo": "#trip", "deleted": False},
+        {"id": "1b", "amount": -40000, "memo": "", "deleted": False},
+    ]
+    api.transactions = [split]
+    data = json.loads(run("total", "trip", "-o", "json").stdout)
+    assert data["total"] == -100.0
+    assert [t["id"] for t in data["transactions"]] == ["1"]
+
+
+def test_budget_by_exact_name_with_similar_names(api: FakeApi, monkeypatch: Any) -> None:
+    budgets = [
+        {"id": "b1", "name": "Personal 2023"},
+        {"id": "b2", "name": "Personal"},
+    ]
+    monkeypatch.setattr(ynab_cli.YnabClient, "get_budgets", lambda self: budgets)
+    result = run("budget", "personal")
+    assert "Set budget to Personal (b2)" in result.stdout
+    assert ynab_cli.load_saved_budget_id() == "b2"
+
+
+def test_saved_token_is_owner_only(api: FakeApi) -> None:
+    path = ynab_cli.save_token("secret\n")
+    assert path.read_text() == "secret"
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert path.parent.stat().st_mode & 0o777 == 0o700

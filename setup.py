@@ -12,7 +12,7 @@ setup(
         ],
     },
     install_requires=[
-        "click>=8.0.0",
+        "click>=8.2.0",
         "requests>=2.25.0",
         "python-dateutil>=2.8.0",
     ],

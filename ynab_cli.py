@@ -89,10 +89,13 @@ def _read_setting(filename: str, legacy_file: Path) -> str | None:
 
 def _write_setting(filename: str, value: str) -> Path:
     directory = config_dir()
-    directory.mkdir(parents=True, exist_ok=True)
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = directory / filename
-    path.write_text(value)
-    path.chmod(0o600)
+    # Create the file owner-only from the start, so the token is never readable by others.
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(value)
+    path.chmod(0o600)  # in case the file already existed with wider permissions
     return path
 
 
@@ -589,7 +592,11 @@ def set_budget(budget_query: str | None, budget_override: str | None) -> None:
         current = next((b["name"] for b in budgets if b["id"] == saved), saved)
         click.echo(f"Current budget: {current}", err=True)
 
-    budget = choose_or_match(budgets, "budget", lambda b: f"{b['name']} ({b['id']})", budget_query)
+    if budget_query:
+        key = "id" if UUID_RE.match(budget_query) else "name"
+        budget = match_by_name(budgets, "budget", lambda b: b[key], budget_query)
+    else:
+        budget = choose(budgets, "budget", lambda b: f"{b['name']} ({b['id']})")
     save_budget_id(budget["id"])
     click.echo(f"Set budget to {budget['name']} ({budget['id']})")
 
@@ -609,6 +616,8 @@ def total_with_flag(client: YnabClient, flag: str, since: date | None, output: s
         line = st or t
         if not memo_has_flag(line.get("memo"), flag):
             continue
+        if st is not None and memo_has_flag(t.get("memo"), flag):
+            continue  # the whole split is already counted through its parent's memo
         row = make_row(t, st)
         try:
             row.flagged_amount = flagged_amount(row.memo, flag, row.amount)
