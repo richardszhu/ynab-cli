@@ -141,6 +141,10 @@ def txn(id: str, memo: str | None, amount: int = -50000, **extra: Any) -> dict[s
 class FakeApi:
     def __init__(self, transactions: list[dict[str, Any]]) -> None:
         self.transactions = transactions
+        self.scheduled: list[dict[str, Any]] = []
+        self.payees: list[dict[str, Any]] = []
+        self.deletes: list[str] = []
+        self.rate_limit_after: int | None = None
         self.patches: list[dict[str, Any]] = []
         self.calls: list[tuple[str, str, dict[str, Any] | None]] = []
 
@@ -151,6 +155,15 @@ class FakeApi:
         if method == "PATCH":
             self.patches.append(body)
             return {"transactions": body["transactions"]}
+        if method == "DELETE":
+            if self.rate_limit_after is not None and len(self.deletes) >= self.rate_limit_after:
+                raise ynab_cli.RateLimitError("rate limited")
+            self.deletes.append(path.rsplit("/", 1)[-1])
+            return {}
+        if path.endswith("scheduled_transactions"):
+            return {"scheduled_transactions": self.scheduled}
+        if path.endswith("payees"):
+            return {"payees": self.payees}
         if path.endswith("transactions"):
             return {"transactions": self.transactions}
         if path.endswith("accounts"):
@@ -240,7 +253,7 @@ def test_spend_since_and_until(api: FakeApi) -> None:
     assert json.loads(result.stdout)["total"] == 10.0
     assert (
         "GET",
-        "budgets/last-used/accounts/acct-1/transactions",
+        "plans/last-used/accounts/acct-1/transactions",
         {"since_date": "2026-01-01"},
     ) in api.calls
 
@@ -286,3 +299,51 @@ def test_saved_token_is_owner_only(api: FakeApi) -> None:
     assert path.read_text() == "secret"
     assert path.stat().st_mode & 0o777 == 0o600
     assert path.parent.stat().st_mode & 0o777 == 0o700
+
+
+def payee(id: str, name: str, **extra: Any) -> dict[str, Any]:
+    return {"id": id, "name": name, "transfer_account_id": None, "deleted": False, **extra}
+
+
+@pytest.fixture
+def payee_api(api: FakeApi) -> FakeApi:
+    split = txn("2", None, payee_id=None)
+    split["subtransactions"] = [{"id": "2a", "payee_id": "p-split", "deleted": False}]
+    api.transactions = [txn("1", None, payee_id="p-used"), split]
+    api.scheduled = [txn("s1", None, payee_id="p-scheduled")]
+    api.payees = [
+        payee("p-used", "Used"),
+        payee("p-split", "Split"),
+        payee("p-scheduled", "Scheduled"),
+        payee("p-transfer", "Transfer : Savings", transfer_account_id="a"),
+        payee("p-start", "Starting Balance"),
+        payee("p-old1", "zzz Old"),
+        payee("p-old2", "Aaa Old"),
+    ]
+    return api
+
+
+def test_unused_payees_counts_scheduled_and_skips_built_in(payee_api: FakeApi) -> None:
+    result = run("unused-payees")
+    assert result.stdout.splitlines()[1:] == ["Aaa Old", "zzz Old"]
+
+
+def test_delete_unused_payees_dry_run_and_confirm(payee_api: FakeApi) -> None:
+    run("delete-unused-payees", "--dry-run")
+    run("delete-unused-payees", input="n\n")
+    assert payee_api.deletes == []
+    result = run("delete-unused-payees", input="y\n")
+    assert payee_api.deletes == ["p-old2", "p-old1"]
+    assert "Deleted 2 payee(s)." in result.stdout
+
+
+def test_delete_unused_payees_limit(payee_api: FakeApi) -> None:
+    run("delete-unused-payees", "--limit", "1", "--yes")
+    assert payee_api.deletes == ["p-old2"]
+
+
+def test_delete_unused_payees_stops_at_rate_limit(payee_api: FakeApi) -> None:
+    payee_api.rate_limit_after = 1
+    result = run("delete-unused-payees", "--yes")
+    assert result.exit_code == 1
+    assert "Deleted 1 of 2 before hitting YNAB's rate limit" in result.stdout
