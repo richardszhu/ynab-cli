@@ -101,6 +101,25 @@ Lists payees with no transactions or scheduled transactions. Transfer payees and
 ```
 Deletes those payees, after listing them and asking. Deleting a payee can't be undone and also deletes its rename rules and locations. YNAB allows 200 requests per hour, so a long list may take several runs; each run picks up where the last one stopped.
 
+### Rate limits
+YNAB allows **200 API requests per hour per access token**, counted over a rolling hour: once you hit the limit, capacity comes back gradually as your earlier requests become more than an hour old. Everything using the same token shares the limit, including other scripts and MCP connections. When the limit is reached, commands stop with `Error: YNAB rate limit reached`.
+
+Requests each command makes:
+
+| Command | Requests |
+|---|---|
+| `token`, `del-token` | 0 |
+| `total`, `budget` | 1 |
+| `spend`, `window` | 2 |
+| `unflag`, `rename-flag` | 1, plus 1 to save the changes |
+| `flag-category` | 2, plus 1 to save the changes |
+| `unused-payees` | 3 |
+| `delete-unused-payees` | 3, plus **1 per payee deleted** |
+
+`--budget NAME` adds 1 request to any command (not when given an ID). Bulk edits save every change in a single request, however many transactions they touch.
+
+Only `delete-unused-payees` makes requests one after another, so it is the only command likely to hit the limit: a run deletes at most about 195 payees. When it stops at the limit it says how many it deleted; run it again later and it continues where it left off. Use `--limit N` to leave requests free for other commands.
+
 ### Debugging
 Use the `--debug` flag with any command to enable detailed logging:
 ```bash
