@@ -491,7 +491,7 @@ def print_rows(
         cells = [r.date, _truncate(r.account, 24), _truncate(payee, 28), format_money(r.amount)]
         if show_flagged:
             cells.append(format_money(r.flagged_amount or 0))
-        cells.append(r.memo)
+        cells.append(r.memo.strip())
         table.append(cells)
     widths = [max(len(row[i]) for row in [headers, *table]) for i in range(len(headers) - 1)]
     money_columns = {3, 4} if show_flagged else {3}
