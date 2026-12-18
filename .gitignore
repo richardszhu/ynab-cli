@@ -1,3 +1,5 @@
 .YNAB_PERSONAL_ACCESS_TOKEN
 .YNAB_BUDGET_ID
 .ruff_cache
+__pycache__/
+.pytest_cache/

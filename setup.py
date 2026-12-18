@@ -2,7 +2,7 @@ from setuptools import setup
 
 setup(
     name="ynab-cli",
-    version="1.0.0",
+    version="1.1.0",
     description="Misc. automations for YNAB",
     author="@richardszhu",
     py_modules=["ynab_cli"],
@@ -16,5 +16,5 @@ setup(
         "requests>=2.25.0",
         "python-dateutil>=2.8.0",
     ],
-    python_requires=">=3.9",
+    python_requires=">=3.10",
 )
