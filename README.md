@@ -26,9 +26,15 @@ python3.13 ynab_cli.py --help
 ### Logging Options
 ```bash
 ./ynab_cli.py budget              # Normal (errors only)
-./ynab_cli.py --verbose budget    # + info messages  
+./ynab_cli.py --verbose budget    # + info messages
 ./ynab_cli.py --debug budget      # + API details
 ```
+
+### Choosing a budget per command
+```bash
+./ynab_cli.py --budget "Personal" total trip
+```
+`--budget` takes a budget name (or part of it) or ID. Without it, commands use the budget set with `budget`, or your last-used budget in YNAB if none is set.
 
 ## Commands
 
@@ -36,50 +42,53 @@ python3.13 ynab_cli.py --help
 ```bash
 ./ynab_cli.py token <personal_access_token>
 ```
-Sets the YNAB personal access token needed to use the API.
+Saves the YNAB personal access token to `~/.config/ynab-cli/token` (or `$XDG_CONFIG_HOME/ynab-cli/token`). You can also set the `YNAB_TOKEN` environment variable instead, which takes priority. Tokens saved next to the script by older versions are still read.
 
 ```bash
 ./ynab_cli.py del-token
 ```
-Deletes the YNAB personal access token if it was set.
+Deletes the saved token.
 
 ### Budget Management
 ```bash
-./ynab_cli.py budget
+./ynab_cli.py budget [name]
 ```
-Shows all budgets and lets user set a budget to perform actions on.
+Sets the budget to perform actions on. Pick from a list, or pass part of the budget's name.
 
-### Transaction Analysis
-```bash
-./ynab_cli.py total <flag>
-```
-Finds all transactions that are marked with #flag [amount], and finds their sum. Doesn't search subtransactions.
+### Flags
+Flags are words like `#trip` in a transaction memo, optionally followed by an amount:
+- `#trip` counts the whole transaction
+- `#trip half` or `#trip 1/3` counts a fraction of it (`full`, `half`, `third`, `quarter`, ... `eighth` also work)
+- `#trip 12.50` counts $12.50 of outflow
 
-```bash
-./ynab_cli.py unflag <flag>
-```
-Finds all transactions that are marked with #flag [amount], and removes the flag and amount. Doesn't search subtransactions. Assumes flag/amount is at end of the memo.
+Flags are matched case-insensitively, and memos on split transaction lines are included. If a split transaction's own memo has the flag, the whole transaction is counted once and its lines are not counted again.
 
 ```bash
-./ynab_cli.py rename-flag <old_flag> <new_flag>
+./ynab_cli.py total <flag> [--since YYYY-MM-DD] [-o text|json|csv]
 ```
-Finds all transactions with old_flag and renames it to new_flag.
+Lists every transaction with the flag and sums the flagged amounts. Memos with an unrecognized word after the flag (e.g. `#trip dinner`) are reported and left out of the total.
 
 ```bash
-./ynab_cli.py flag-category <flag>
+./ynab_cli.py unflag <flag> [--dry-run] [--yes]
+./ynab_cli.py rename-flag <old_flag> <new_flag> [--dry-run] [--yes]
+./ynab_cli.py flag-category <flag> [--category NAME] [--dry-run] [--yes]
 ```
-Pick a category and flag all of its transactions with the given flag.
+- `unflag` removes the flag, and the amount after it if there is one, from every transaction.
+- `rename-flag` renames a flag in every transaction.
+- `flag-category` adds the flag to every transaction in a category that doesn't already have it.
 
-```bash
-./ynab_cli.py spend
-```
-Finds the total spend for an account (to see progress towards a MSR).
+These commands show each memo change and ask before saving. `--dry-run` only shows the changes; `--yes` skips the question. YNAB's API can't edit memos inside split transactions, so matching split lines are listed for you to change in the YNAB app.
 
 ### Credit Card Analysis
 ```bash
+./ynab_cli.py spend [--account NAME] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [-o text|json|csv]
+```
+Finds the total spend for an account, to track progress towards a minimum spend requirement. Transfers and statement credits are left out. Use `--since` with the card's opening date to count only spend inside the window. Without `--account`, you pick from a list.
+
+```bash
 ./ynab_cli.py window <num_months>
 ```
-Finds the number of new credit cards opened in the last num_months. Based on 'Starting Balance' payee, and on accounts in YNAB (be wary of AU cards).
+Finds the number of new credit cards opened in the last num_months. Based on the 'Starting Balance' payee, and on accounts in YNAB (be wary of AU cards).
 
 ### Data Management
 ```bash
@@ -94,7 +103,7 @@ Use the `--debug` flag with any command to enable detailed logging:
 ```
 
 ## Requirements
-- Python 3.7+
+- Python 3.10+
 - click
 - requests
 - python-dateutil
@@ -120,6 +129,9 @@ ruff format . && ruff check --fix .
 ```bash
 # Format only
 ruff format .
+
+# Run the tests
+python3 -m pytest
 
 # Check for issues without fixing
 ruff check .
