@@ -94,7 +94,12 @@ Finds the number of new credit cards opened in the last num_months. Based on the
 ```bash
 ./ynab_cli.py unused-payees
 ```
-Lists out payees that have no transactions attributed to them.
+Lists payees with no transactions or scheduled transactions. Transfer payees and YNAB's built-in payees (Starting Balance, balance adjustments) are left out.
+
+```bash
+./ynab_cli.py delete-unused-payees [--limit N] [--dry-run] [--yes]
+```
+Deletes those payees, after listing them and asking. Deleting a payee can't be undone and also deletes its rename rules and locations. YNAB allows 200 requests per hour, so a long list may take several runs; each run picks up where the last one stopped.
 
 ### Debugging
 Use the `--debug` flag with any command to enable detailed logging:

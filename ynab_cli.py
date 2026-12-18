@@ -66,6 +66,10 @@ class YnabError(click.ClickException):
     """An error shown to the user as `Error: <message>`, exiting with status 1."""
 
 
+class RateLimitError(YnabError):
+    """YNAB's limit of 200 requests per hour per token was reached."""
+
+
 def warn(message: str) -> None:
     click.echo(f"Warning: {message}", err=True)
 
@@ -325,7 +329,7 @@ class YnabClient:
 
         logger.debug(f"Response status: {response.status_code}")
         if response.status_code == 429:
-            raise YnabError(
+            raise RateLimitError(
                 "YNAB rate limit reached (200 requests per hour per token). Try again later."
             )
         if response.status_code == 401:
@@ -341,7 +345,7 @@ class YnabClient:
     # Budgets
 
     def get_budgets(self) -> list[dict[str, Any]]:
-        return self.request("GET", "budgets")["budgets"]
+        return self.request("GET", "plans")["plans"]
 
     @property
     def budget_id(self) -> str:
@@ -359,7 +363,7 @@ class YnabClient:
         return load_saved_budget_id() or LAST_USED_BUDGET
 
     def budget_request(self, method: str, suffix: str, **kwargs: Any) -> dict[str, Any]:
-        return self.request(method, f"budgets/{self.budget_id}/{suffix}", **kwargs)
+        return self.request(method, f"plans/{self.budget_id}/{suffix}", **kwargs)
 
     # Budget data
 
@@ -381,6 +385,13 @@ class YnabClient:
     def get_payees(self) -> list[dict[str, Any]]:
         payees = self.budget_request("GET", "payees")["payees"]
         return [p for p in payees if not p.get("deleted")]
+
+    def get_scheduled_transactions(self) -> list[dict[str, Any]]:
+        scheduled = self.budget_request("GET", "scheduled_transactions")["scheduled_transactions"]
+        return [t for t in scheduled if not t.get("deleted")]
+
+    def delete_payee(self, payee_id: str) -> None:
+        self.budget_request("DELETE", f"payees/{payee_id}")
 
     def update_memos(self, changes: list["MemoChange"]) -> int:
         body = {"transactions": [{"id": c.id, "memo": c.new_memo} for c in changes]}
@@ -744,16 +755,80 @@ def credit_card_openings_in_window(client: YnabClient, num_months: int) -> None:
 ## COMMANDS: PAYEES
 
 
-def unused_payees(client: YnabClient) -> None:
+# Payees YNAB creates itself and won't let you delete.
+BUILT_IN_PAYEES = {
+    "Starting Balance",
+    "Manual Balance Adjustment",
+    "Reconciliation Balance Adjustment",
+}
+
+
+def find_unused_payees(client: YnabClient) -> list[dict[str, Any]]:
+    """Payees with no transactions or scheduled transactions (never transfer or built-in ones)."""
     used_payee_ids: set[str] = set()
-    for t, st in iter_memo_lines(client.get_transactions()):
+    lines = [
+        *iter_memo_lines(client.get_transactions()),
+        *iter_memo_lines(client.get_scheduled_transactions()),
+    ]
+    for t, st in lines:
         if payee_id := (st or t).get("payee_id"):
             used_payee_ids.add(payee_id)
 
+    return sorted(
+        (
+            p
+            for p in client.get_payees()
+            if p["id"] not in used_payee_ids
+            and p["transfer_account_id"] is None
+            and p["name"] not in BUILT_IN_PAYEES
+        ),
+        key=lambda p: p["name"].lower(),
+    )
+
+
+def unused_payees(client: YnabClient) -> None:
     click.echo("UNUSED PAYEES:")
-    for p in sorted(client.get_payees(), key=lambda p: p["name"].lower()):
-        if p["id"] not in used_payee_ids and p["transfer_account_id"] is None:
-            click.echo(p["name"])
+    for p in find_unused_payees(client):
+        click.echo(p["name"])
+
+
+def delete_unused_payees(client: YnabClient, limit: int | None, dry_run: bool, yes: bool) -> None:
+    payees = find_unused_payees(client)
+    if not payees:
+        click.echo("No unused payees.")
+        return
+    batch = payees[:limit] if limit else payees
+
+    for p in batch:
+        click.echo(p["name"])
+    more = f" (the first {len(batch)} of {len(payees)})" if len(batch) < len(payees) else ""
+    click.echo(f"\n{len(batch)} unused payee(s){more}.")
+    click.echo("Deleting a payee can't be undone, and also deletes its rename rules and locations.")
+    if dry_run:
+        click.echo("Dry run: nothing was deleted.")
+        return
+    if not yes and not click.confirm(f"Delete {len(batch)} payee(s)?"):
+        click.echo("Cancelled. Nothing was deleted.")
+        return
+
+    deleted = 0
+    failed = 0
+    for p in batch:
+        try:
+            client.delete_payee(p["id"])
+        except RateLimitError:
+            click.echo(
+                f"Deleted {deleted} of {len(batch)} before hitting YNAB's rate limit "
+                "(200 requests per hour). Run this again later to continue."
+            )
+            raise click.exceptions.Exit(1) from None
+        except YnabError as e:
+            warn(f"couldn't delete {p['name']}: {e.message}")
+            failed += 1
+            continue
+        deleted += 1
+        click.echo(f"Deleted {p['name']}")
+    click.echo(f"Deleted {deleted} payee(s)." + (f" {failed} failed." if failed else ""))
 
 
 ## CLI
@@ -914,8 +989,28 @@ def window(settings: Settings, num_months: int) -> None:
 @cli.command(name="unused-payees")
 @pass_settings
 def unused_payees_cmd(settings: Settings) -> None:
-    """List payees that have no transactions attributed to them."""
+    """List payees with no transactions or scheduled transactions."""
     unused_payees(settings.client())
+
+
+@cli.command(name="delete-unused-payees")
+@click.option(
+    "--limit",
+    type=click.IntRange(min=1),
+    help="Delete at most this many (YNAB allows 200 requests per hour).",
+)
+@edit_options
+@pass_settings
+def delete_unused_payees_cmd(
+    settings: Settings, limit: int | None, dry_run: bool, yes: bool
+) -> None:
+    """Delete payees with no transactions or scheduled transactions.
+
+    Transfer payees and YNAB's built-in payees are never deleted. YNAB allows 200
+    requests per hour, so a long list may take several runs; each run picks up where
+    the last one stopped.
+    """
+    delete_unused_payees(settings.client(), limit, dry_run, yes)
 
 
 if __name__ == "__main__":
