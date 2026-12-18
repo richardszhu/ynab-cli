@@ -66,7 +66,7 @@ Flags are matched case-insensitively, and memos on split transaction lines are i
 ```bash
 ./ynab_cli.py total <flag> [--since YYYY-MM-DD] [-o text|json|csv]
 ```
-Lists every transaction with the flag and sums the flagged amounts. Memos with an unrecognized word after the flag (e.g. `#trip dinner`) are reported and left out of the total.
+Lists every transaction with the flag and sums the flagged amounts. Text after a flag is fine (`#trip dinner` counts the whole amount), but a word with digits that isn't a valid amount (e.g. `#trip 12.5o`) is reported as a likely typo and left out of the total.
 
 ```bash
 ./ynab_cli.py unflag <flag> [--dry-run] [--yes]

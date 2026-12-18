@@ -74,11 +74,14 @@ def test_flagged_amount(memo: str, expected: int) -> None:
     assert flagged_amount(memo, "#trip", -50000) == expected
 
 
-def test_flagged_amount_rejects_non_amount() -> None:
-    with pytest.raises(ValueError, match="not an amount"):
-        flagged_amount("#trip dinner", "#trip", -50000)
-    with pytest.raises(ValueError, match="not an amount"):
-        flagged_amount("#trip 1/0", "#trip", -50000)
+def test_flagged_amount_text_after_flag_counts_whole_amount() -> None:
+    assert flagged_amount("#trip dinner with friends", "#trip", -50000) == -50000
+
+
+@pytest.mark.parametrize("word", ["12.5o", "1/0", "$12", "1/2x"])
+def test_flagged_amount_rejects_amount_typos(word: str) -> None:
+    with pytest.raises(ValueError, match="looks like an amount"):
+        flagged_amount(f"#trip {word}", "#trip", -50000)
 
 
 @pytest.mark.parametrize(
@@ -199,7 +202,7 @@ def test_total_json_includes_split_lines_and_skips_bad_amounts(api: FakeApi) -> 
     ]
     api.transactions = [
         txn("1", "dinner #trip half"),
-        txn("2", "#trip oops"),
+        txn("2", "#trip 12.5o"),
         split,
         txn("4", "#trip", deleted=True),
     ]
