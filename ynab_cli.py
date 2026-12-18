@@ -193,8 +193,9 @@ def flagged_amount(memo: str | None, flag: str, amount: int) -> int:
     """Return the flagged amount in milliunits for a memo containing `flag`.
 
     `#flag` alone flags the whole transaction amount, `#flag half` or `#flag 1/3`
-    flags a fraction of it, and `#flag 12.50` flags $12.50 of outflow.
-    Raises ValueError if the word after the flag isn't an amount.
+    flags a fraction of it, and `#flag 12.50` flags $12.50 of outflow. Ordinary text after
+    the flag (`#flag dinner`) flags the whole amount. Raises ValueError if the word after
+    the flag has digits but isn't an amount (e.g. `12.5o`), since that's likely a typo.
     """
     words = (memo or "").split()
     indexes = _flag_indexes(words, flag)
@@ -210,7 +211,9 @@ def flagged_amount(memo: str | None, flag: str, amount: int) -> int:
     fraction = parse_fraction(word)
     if fraction is not None:
         return round(amount * fraction)
-    raise ValueError(f"'{word}' after {flag} is not an amount or fraction")
+    if re.search(r"[\d/]", word):
+        raise ValueError(f"'{word}' after {flag} looks like an amount but isn't one")
+    return amount  # an ordinary word follows the flag, e.g. "#trip dinner"
 
 
 def remove_flag(memo: str | None, flag: str) -> str:
@@ -268,7 +271,7 @@ def choose(items: list[T], kind: str, name_of: Callable[[T], str]) -> T:
     last = len(items) - 1
     while True:
         raw = click.prompt(
-            f"Choose a {kind} by number (blank to cancel)",
+            f"Choose {'an' if kind[0] in 'aeiou' else 'a'} {kind} by number (blank to cancel)",
             default="",
             show_default=False,
             err=True,
@@ -520,7 +523,8 @@ def print_rows(
     click.echo(render(headers))
     for cells in table:
         click.echo(render(cells))
-    click.echo(f"\n{total_label}: {format_money(total)} ({len(rows)} transactions)")
+    count = f"{len(rows)} transaction{'' if len(rows) == 1 else 's'}"
+    click.echo(f"\n{total_label}: {format_money(total)} ({count})")
 
 
 ## MEMO EDITS
