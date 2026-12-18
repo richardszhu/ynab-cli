@@ -333,7 +333,8 @@ class YnabClient:
         logger.debug(f"Response status: {response.status_code}")
         if response.status_code == 429:
             raise RateLimitError(
-                "YNAB rate limit reached (200 requests per hour per token). Try again later."
+                "YNAB rate limit reached (200 requests per hour per token, over a rolling "
+                "hour). Requests free up as earlier ones pass the one-hour mark."
             )
         if response.status_code == 401:
             raise YnabError("YNAB rejected the token. Set a new one with `token <token>`.")
@@ -823,7 +824,8 @@ def delete_unused_payees(client: YnabClient, limit: int | None, dry_run: bool, y
         except RateLimitError:
             click.echo(
                 f"Deleted {deleted} of {len(batch)} before hitting YNAB's rate limit "
-                "(200 requests per hour). Run this again later to continue."
+                "(200 requests per hour per token, over a rolling hour). Run this again "
+                "later to continue; capacity frees up gradually over the next hour."
             )
             raise click.exceptions.Exit(1) from None
         except YnabError as e:
