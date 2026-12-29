@@ -350,3 +350,23 @@ def test_delete_unused_payees_stops_at_rate_limit(payee_api: FakeApi) -> None:
     result = run("delete-unused-payees", "--yes")
     assert result.exit_code == 1
     assert "Deleted 1 of 2 before hitting YNAB's rate limit" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("total", "trip"),
+        ("unflag", "trip"),
+        ("rename-flag", "trip", "vacation"),
+        ("flag-category", "trip", "--category", "food"),
+        ("spend", "--account", "check"),
+        ("window", "24"),
+        ("unused-payees",),
+        ("delete-unused-payees",),
+    ],
+)
+def test_commands_fetch_full_history(api: FakeApi, args: tuple[str, ...]) -> None:
+    # YNAB only returns the last year of transactions when since_date is left out.
+    run(*args)
+    fetches = [params for _, path, params in api.calls if path.endswith("/transactions")]
+    assert fetches == [{"since_date": "1970-01-01"}]
