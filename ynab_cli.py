@@ -26,6 +26,8 @@ BASE_API_URL = "https://api.ynab.com/v1/"
 REQUEST_TIMEOUT_SECONDS = 30
 MONEY_GRANULARITY = 1000
 LAST_USED_BUDGET = "last-used"
+# YNAB only returns the last year of transactions unless since_date is given.
+ALL_HISTORY_SINCE = date(1970, 1, 1)
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
 
 TOKEN_ENV_VAR = "YNAB_TOKEN"
@@ -378,8 +380,9 @@ class YnabClient:
     def get_transactions(
         self, since: date | None = None, account_id: str | None = None
     ) -> list[dict[str, Any]]:
+        """Transactions on or after `since`, or the full history if it's left out."""
         suffix = f"accounts/{account_id}/transactions" if account_id else "transactions"
-        params = {"since_date": since.isoformat()} if since else None
+        params = {"since_date": (since or ALL_HISTORY_SINCE).isoformat()}
         transactions = self.budget_request("GET", suffix, params=params)["transactions"]
         return [t for t in transactions if not t.get("deleted")]
 
